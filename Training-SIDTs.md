@@ -69,4 +69,57 @@ we used a root group of
 3 *3 X u0 p0 c0
 ```
 
-Especially with very small datasets where a little bit of qualitative chemical knowledge can make a significant difference or when doing transfer learning one may be interested in starting the SIDT generation with an initial tree that is more than just the root groups. Starting with additional nodes in the tree will not cause any trouble for PySIDT's algorithms. In particular, we provide the `initial_root_splits` keyword that allows you to easily define an initial set of groups that go in the nodes immediately under the root node (in the case when there is only one root group). 
+Especially with very small datasets where a little bit of qualitative chemical knowledge can make a significant difference or when doing transfer learning one may be interested in starting the SIDT generation with an initial tree that is more than just the root groups. Starting with additional nodes in the tree will not cause any trouble for PySIDT's algorithms. In particular, we provide the `initial_root_splits` keyword that allows you to easily define an initial set of groups that go in the nodes immediately under the root node (in the case when there is only one root group) and the `nodes` attribute which can be used to initialize the SIDT from a list of `Node` objects corresponding to an initial tree either loaded from a file or constructed manually. 
+
+# Generating SIDTs
+## Running Training
+Broadly the SIDT constructors need supplied with the `root_group` parameter, if multi-evaluation the function for the decomposition, what values the parameters for each atom/bond can take on (element,bond orders,unpaired electrons,site types,site morphologies) and a few other parameters. In particular, `n_strucs_min` assigns the minimum number of disconnected structures that can be within a substructure (Group) in the tree, (which may be relevant if you have a disconnected root group/s) and `max_nodes` tells it how many nodes to generate (before any postpruning processes). 
+
+`SubgraphIsomorphicDecisionTree`-based example:
+```
+sidt = SurfaceDiffusionEstimator(root_group=root,
+            r=[ATOMTYPES[x] for x in ["X","H","C","O","N"]], 
+            r_bonds=[1,2,3,1.5,4,0.0],
+            r_un=[0])
+sidt.generate_tree(data=training_data)
+sidt.regularize(data=train, check_data=True)
+```
+
+`MultiEvalSubgraphIsomorphicDecisionTreeRegressor` example: 
+```
+sidt = MultiEvalSubgraphIsomorphicDecisionTreeRegressor(
+    atom_decomposition_noH,
+    root_group=root,
+    r=[ATOMTYPES[x] for x in ["C", "O"]],
+    r_bonds=[1, 2, 3, 1.5],
+    r_un=[0],
+    fract_nodes_expand_per_iter=0.1,
+)
+sidt.generate_tree(data=train, max_nodes=120, validation_set=val, scale_uncertainties=True)
+sidt.regularize(data=train, check_data=True)
+```
+
+`MultiEvalSubgraphIsomorphicDecisionTreeBinaryClassifier` example: 
+```
+sidt = MultiEvalSubgraphIsomorphicDecisionTreeBinaryClassifier(
+                                               atom_decomposition_noH,
+                                               root_group=root,
+                                               r=[ATOMTYPES[x] for x in ["C","O"]],
+                                               r_bonds=[1,2,3],
+                                               r_un=[0,1],
+                                               r_site=[], 
+                                              )
+
+
+sidt.generate_tree(data=data,max_nodes=100)
+sidt.trim_tree()
+sidt.regularize()
+```
+
+## Speeding Training Up
+There are four parameters that primarily affect how fast SIDT training occurs. The first two: `iter_max` and `iter_item_cap` are focused on the deeper and fairly complex extension generation algorithm. We generally recommend keeping these at the default values of `iter_max=2` and `iter_item_cap`=100 see <a href="https://doi.org/10.1039/D3RE00684K">Johnson and Green 2024</a> for more details on the extension generation algorithm and these parameters. 
+
+The other two focus on the subsampling algorithm developed in <a href="https://doi.org/10.26434/chemrxiv-2024-vbh8g">Johnson et al. 2025</a>. In general, extension generation at a particular node is speed limited by how fast we can compare possible extensions with the set of training structures at that node. So nodes with the most training structures tend to take the longest. The subsampling algorithm speeds up extension generation by feeding the extension generation algorithm subsamples of the training structures rather than all of the training structures. In general, the `max_structures_to_generate_extensions` parameter sets the number of subsamples the algorithm will draw from the full set of training structures (when the number of training structures is greater than `max_structures_to_generate_extensions`). However, before reducing that value we recommend first setting `choose_extension_based_on_subsamples=True`, which causes the subsampling algorithm to be used in extension selection (as well as extension generation). 
+
+#Saving Models
+Generated SIDTs can be written to a .json file with `write_nodes(sidt,file)`. 
